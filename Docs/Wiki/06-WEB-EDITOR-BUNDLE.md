@@ -1,6 +1,6 @@
 # Web editor: the CodeMirror 6 bundle and its build
 
-> _Last updated: 2026-09-23_
+> _Last updated: 2026-11-11_
 
 The buffer editor is a CodeMirror 6 web app hosted in a `WebView2` (see ADR
 [04-EDITOR-CODEMIRROR-WEBVIEW2.md](../Decisions/04-EDITOR-CODEMIRROR-WEBVIEW2.md) and spec
@@ -35,6 +35,8 @@ QuinSlate.Ui/WebEditor/
     │   ├── indent.js         # Tab/Shift+Tab: list nesting, and plain-line indent
     │   ├── tasks.js          # checkable tasks: widget, decorations, keymap
     │   ├── lists.js          # bullet/numbered items: widgets, keymap, renumber filter
+    │   ├── hangingIndent.js  # hanging indent for wrapped task/bullet/number lines
+    │   ├── markerGlue.js     # keeps a hidden markdown marker on the line of its neighbours
     │   ├── links.js          # URL mark decoration + click-to-open
     │   ├── scrollerFocus.js  # returns focus to the content when a scrollbar press takes it
     │   ├── panelShortcuts.js # panel keymap forwarded to the host

@@ -12,6 +12,7 @@ import { calcHighlightField } from "./calcHighlight.js";
 import { detectCalc } from "./inlineCalc.js";
 import { taskPlugin, taskKeymap } from "./tasks.js";
 import { listPlugin, listKeymap, listRenumber } from "./lists.js";
+import { hangingIndentPlugin } from "./hangingIndent.js";
 import { linkPlugin } from "./links.js";
 import { markdownPlugin } from "./markdownFormat.js";
 import { verticalMotionKeymap } from "./verticalMotion.js";
@@ -45,6 +46,8 @@ const baseExtensions = [
   taskPlugin,
   listPlugin,
   listRenumber,
+  // Wrapped items continue under their own text rather than under the marker.
+  hangingIndentPlugin,
   // Marks URLs anywhere in the text; no keymap, and it never touches the document.
   linkPlugin,
   // Headings, bold/italic/strikethrough, inline code, and rules — also decoration-only, and

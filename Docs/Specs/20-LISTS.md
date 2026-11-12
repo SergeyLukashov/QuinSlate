@@ -1,6 +1,6 @@
 # Bullet and numbered lists
 
-> _Last updated: 2026-07-16_
+> _Last updated: 2026-11-11_
 
 The second formatting feature of the CodeMirror editor, alongside
 [checkable tasks](19-CHECKABLE-TASKS.md): a line can be a **bullet item** or a
@@ -57,6 +57,12 @@ particular to bullets and numbers is repeated here.
 - **The marker does not change with depth**: a dot is a dot at every level, and
   numbers stay `1.`, `2.`, `3.` rather than rotating to `a.` / `i.` as Notion
   does. Chosen so the rendered list matches the `.txt` on disk exactly.
+- **Wrapped items hang** (`hangingIndent.js`): every task, bullet and numbered
+  line gets a `.cm-hang` line decoration, and its continuation lines start under
+  the item's text, not under the marker. The line's left padding grows by the
+  marker column (depth × 23px, plus the marker's own width) and an equal negative
+  `text-indent` pulls the first visual line back. Added 2026-11-11, first for the
+  Android port, where nearly every item wraps.
 
 ## Renumbering
 
@@ -78,6 +84,5 @@ particular to bullets and numbers is repeated here.
 
 - No `* ` / `+ ` bullet aliases — only `- `.
 - No custom numbered-list start value; a run always starts at 1.
-- No wrapped-line hanging indent; wrapped list text returns to column 0.
 - No depth-varying markers (see Rendering) and no collapsing/folding of a
   nested item's subtree.

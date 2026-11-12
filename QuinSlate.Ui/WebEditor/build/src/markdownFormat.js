@@ -7,8 +7,9 @@
 // reveal is also what keeps the caret out of every hidden range — arriving on a line shows its
 // markers — so none of the atomic-range machinery tasks.js and lists.js need applies here.
 
-import { Decoration, ViewPlugin, WidgetType } from "@codemirror/view";
+import { Decoration, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
 import { parseItem } from "./listItems.js";
+import { buildGlue } from "./markerGlue.js";
 import { parseBlock, BLOCK_KIND_RULE } from "./blockFormat.js";
 import {
   scanInline,
@@ -149,18 +150,28 @@ export function buildDecorations(view) {
 export const markdownPlugin = ViewPlugin.fromClass(
   class {
     constructor(view) {
-      this.decorations = buildDecorations(view);
+      this.build(view);
     }
 
     // selectionSet as well as docChanged: the marker reveal follows the selection's line, and it
     // does so whether or not the editor has focus, so an unfocused editor renders identically.
     update(update) {
       if (update.docChanged || update.viewportChanged || update.selectionSet) {
-        this.decorations = buildDecorations(update.view);
+        this.build(update.view);
       }
+    }
+
+    build(view) {
+      this.decorations = buildDecorations(view);
+      this.glue = buildGlue(view.state.doc, this.decorations, isHiddenMarker);
     }
   },
   {
     decorations: (value) => value.decorations,
+    provide: (plugin) =>
+      EditorView.outerDecorations.of((view) => {
+        const value = view.plugin(plugin);
+        return value == null ? Decoration.none : value.glue;
+      }),
   }
 );

@@ -340,6 +340,34 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Hanging indent (build/src/hangingIndent.js): a wrapped item continues under its own text. The
+   line's left padding grows by the item's marker column and an equal negative text-indent pulls
+   the first visual line back, so the marker stays where it was. --hang must equal the marker
+   widget's width: depth columns of 23px, plus 23px for a checkbox or bullet, or the number's own
+   width when it is wider (the .cm-list-number box is its digits and "." plus 6px; --marker-chars
+   is 0 for the other kinds). 16px is the .cm-line padding in editorTheme.js. CM6 reads the first
+   line's padding plus its negative text-indent as the selection's left edge, so the two together
+   must keep adding up to that 16px.
+   .cm-editor in front: CM6 mounts its theme after this file, and this has to beat the theme's
+   `.cm-line` padding. text-indent is inherited, and an inline-block marker would indent its own
+   content by it, so every descendant gets 0. */
+.cm-editor .cm-line.cm-hang {
+  --hang: calc(var(--list-depth, 0) * 23px + max(23px, var(--marker-chars, 0) * 1ch + 6px));
+  padding-left: calc(16px + var(--hang));
+  text-indent: calc(-1 * var(--hang));
+}
+
+.cm-editor .cm-line.cm-hang * {
+  text-indent: 0;
+}
+
+/* Glue around a hidden markdown marker (build/src/markerGlue.js): no line break between the marker
+   and the characters touching it. pre rather than nowrap: the glue never holds a space, but pre
+   would keep one intact if it ever did. */
+.cm-md-glue {
+  white-space: pre;
+}
+
 /* Thin scrollbar approximating the WinUI editor scrollbar: faint idle thumb, brighter on hover.
    Its track is transparent and its gutter is reserved unconditionally (`scrollbar-gutter: stable`
    in the CM6 theme), so the text inset does not change when a buffer becomes scrollable. The

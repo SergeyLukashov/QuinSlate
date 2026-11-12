@@ -1,6 +1,6 @@
 # Markdown formatting
 
-> _Last updated: 2026-09-04_
+> _Last updated: 2026-11-11_
 
 The fourth formatting feature of the CodeMirror editor, alongside
 [checkable tasks](19-CHECKABLE-TASKS.md), [lists](20-LISTS.md), and
@@ -164,6 +164,18 @@ for their atomic prefixes. The one visible consequence is that a formatted line
 shifts horizontally as the selection enters and leaves it. That is accepted: the
 shift happens on the line the user is already looking at, and it is the same
 trade Obsidian and Bear make.
+
+### No line break at a hidden marker
+
+CM6 draws every hidden marker with a zero-width `<img class="cm-widgetBuffer">`
+on each side, and Chromium can break a line at an image. Unchecked, `*italic*,`
+wraps with the comma alone at the start of the next line. `markerGlue.js` puts a
+`white-space: pre` mark (`.cm-md-glue`) over each hidden marker and the
+non-space characters touching it; a neighbouring space stays outside, so the
+ordinary break after it still applies. The glue is provided through
+`EditorView.outerDecorations` so the italic, link and search marks nest inside
+it rather than split it — a break is allowed or not by the nearest common
+ancestor of the two characters. Added 2026-11-11.
 
 ### Vertical motion across that shift
 

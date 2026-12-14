@@ -204,6 +204,7 @@ public sealed partial class MainWindow : Window
 
         trayPeekWindow = new TrayPeekWindow();
         trayPeekWindow.SetRequestedTheme(themeService.CurrentElementTheme);
+        trayPeekWindow.SlateClicked += OnPeekSlateClicked;
 
         trayIcon = new TrayIcon(windowHandle);
         trayIcon.LeftClicked += OnTrayLeftClicked;
@@ -740,8 +741,14 @@ public sealed partial class MainWindow : Window
     {
         if (trayPeekWindow != null)
         {
-            trayPeekWindow.Hide();
+            trayPeekWindow.EndTrayHover();
         }
+    }
+
+    private void OnPeekSlateClicked(object sender, int tabPosition)
+    {
+        ShowPanel();
+        Panel.SelectTab(tabPosition);
     }
 
     private async void ShowContextMenu()
@@ -988,6 +995,7 @@ public sealed partial class MainWindow : Window
 
         if (trayPeekWindow != null)
         {
+            trayPeekWindow.SlateClicked -= OnPeekSlateClicked;
             trayPeekWindow.Dispose();
             trayPeekWindow = null;
         }

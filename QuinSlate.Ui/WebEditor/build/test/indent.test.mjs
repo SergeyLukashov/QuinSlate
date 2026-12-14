@@ -351,4 +351,47 @@ describe("indent: renumbering interaction", () => {
     indentLines(v);
     assert.equal(v.text(), "1. a\n  1. x\n  2. b");
   });
+
+  it("starts a newly nested numbered item's sub-list at 1", () => {
+    const v = view("1. a\n2. b\n3. |c");
+    indentLines(v);
+    assert.equal(v.text(), "1. a\n2. b\n  1. c");
+  });
+
+  it("counts on from a nested run the item joins", () => {
+    const v = view("1. a\n  1. x\n2. |b");
+    indentLines(v);
+    assert.equal(v.text(), "1. a\n  1. x\n  2. b");
+  });
+
+  it("carries its own sub-list along with its numbering", () => {
+    const v = view("1. a\n2. |b\n  5. x\n  6. y");
+    indentLines(v);
+    assert.equal(v.text(), "1. a\n  1. b\n    5. x\n    6. y");
+  });
+
+  it("keeps the caret in the content when the number shrinks", () => {
+    const v = view("9. a\n10. |b");
+    indentLines(v);
+    assert.equal(v.text(), "9. a\n  1. b");
+    assert.equal(v.caret(), v.text().length - 1);
+  });
+
+  it("hands the start of a nested run to the next item when its head is un-nested", () => {
+    const v = view("1. p\n  1. |a\n  2. b");
+    outdentLines(v);
+    assert.equal(v.text(), "1. p\n2. a\n  1. b");
+  });
+
+  it("keeps a custom start when the head is un-nested", () => {
+    const v = view("1. p\n  4. |a\n  5. b");
+    outdentLines(v);
+    assert.equal(v.text(), "1. p\n2. a\n  4. b");
+  });
+
+  it("leaves typed start numbers alone", () => {
+    const v = view("3. |a");
+    indentLines(v);
+    assert.equal(v.text(), "3. a");
+  });
 });

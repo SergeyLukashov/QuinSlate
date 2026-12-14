@@ -1,6 +1,6 @@
 # Checkable tasks
 
-> _Last updated: 2026-07-16_
+> _Last updated: 2026-12-14_
 
 The first formatting feature of the CodeMirror editor: a line can be a
 **task** — a clickable checkbox followed by text — created and managed the way
@@ -45,6 +45,7 @@ list-specific guardrails are below.
 | Backspace at the start of the task content | Deletes the whole prefix — indent and marker together (they are atomic); the line reverts to plain text at column 0 |
 | **Tab** with the caret on a task | Nests it one level under the item above (see Nesting) |
 | **Shift+Tab** with the caret on a task | Un-nests it one level; a no-op at depth 0 |
+| Press and hold a task, then drag | Moves it with its children — see [20-LISTS.md § Reordering](20-LISTS.md#reordering) |
 
 ## Nesting
 

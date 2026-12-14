@@ -133,8 +133,9 @@ body {
    Both gaps are part of the widget's own width, not margins: the caret and empty-line measurements
    use the widget box and ignore margins, so a margin-based gap left the caret flush against the
    checkbox on an empty task. */
-/* Nesting depth (Docs/Specs/19-CHECKABLE-TASKS.md, Docs/Specs/20-LISTS.md): a marker widget
-   swallows the item's leading indent spaces along with the marker itself, so one level of nesting
+/* Nesting depth (Docs/Specs/19-CHECKABLE-TASKS.md, Docs/Specs/20-LISTS.md): a marker widget (or,
+   for a numbered item, the hidden text around its editable number) swallows the item's leading
+   indent spaces along with the marker itself, so one level of nesting
    is one extra marker column (23px) of widget width — a child's marker column starts exactly where
    its parent's text starts (the drawn box sits one --checkbox-lead into it, as the bullet's dot
    does). The widget sets --list-depth inline (already clamped to the max depth);
@@ -297,11 +298,13 @@ body {
   border-top: 1px solid color-mix(in srgb, var(--text) 55%, transparent);
 }
 
-/* Bullet and numbered lists (Docs/Specs/20-LISTS.md): the "- " / "<n>. " marker is replaced by
-   one of these widgets. Both reserve the same 23px indent as the task checkbox so list, task, and
-   ordered content line up. The bullet dot is drawn (no font glyph); the number right-aligns in a
-   17px column with a 6px gap so single- and double-digit content share an indent. Colours derive
-   from the theme text colour, so both work on light and dark. */
+/* Bullet and numbered lists (Docs/Specs/20-LISTS.md): the "- " marker is replaced by the bullet
+   widget; a "<n>. " marker keeps its digits and dot as editable text inside the .cm-list-number
+   mark, its indent hidden and its trailing space drawn as the .cm-list-number-gap widget. Both
+   reserve the same 23px indent as the task checkbox so list, task, and ordered content line up.
+   The bullet dot is drawn (no font glyph); the number right-aligns in a 17px column with a 6px gap
+   so single- and double-digit content share an indent. Colours derive from the theme text colour,
+   so both work on light and dark. */
 .cm-list-bullet {
   display: inline-block;
   position: relative;
@@ -327,7 +330,6 @@ body {
      the number's 17px column would be eaten by it. */
   min-width: calc(17px + var(--list-indent));
   padding-left: var(--list-indent);
-  padding-right: 6px;
   /* Cap the box to the font size so the inline-block does not take the full 1.6 line-height —
      that inflated the line box and made the text caret sit too high. The glyph keeps its own
      baseline (vertical-align: baseline), so the number sits on the same baseline as the line's
@@ -338,6 +340,18 @@ body {
   text-align: right;
   color: var(--text);
   font-variant-numeric: tabular-nums;
+}
+
+/* The space after the number's dot, inside the .cm-list-number box. A widget rather than the box's
+   padding, so a caret just after the dot has its own spot instead of the content start's. */
+/* The gap needs a height: CM6 maps a click to a position by scanning a line's pieces for the one
+   level with the pointer, and an empty box sits at the baseline with none, sending every click on
+   the item's text to the number. */
+.cm-list-number-gap {
+  display: inline-block;
+  width: 6px;
+  height: 1em;
+  vertical-align: text-bottom;
 }
 
 /* Hanging indent (build/src/hangingIndent.js): a wrapped item continues under its own text. The
@@ -359,6 +373,88 @@ body {
 
 .cm-editor .cm-line.cm-hang * {
   text-indent: 0;
+}
+
+/* List drag (build/src/listDrag.js). The lifted block's own lines turn invisible, and the lines
+   between its old place and the gap slide over by its height (--list-shift, set on the editor while
+   dragging) — transforms, so CM6's layout and every coordinate the drag reads stay put — which reads
+   as the list making room. The ghost, a copy of the block fixed to the viewport, follows the pointer
+   over a frosted selection tint and snaps sideways by --drag-depth-shift marker columns (23px each);
+   the slot faintly outlines the opened space, starting where an item at the drop depth draws its
+   marker: the 16px line padding plus 23px per level, as in .cm-hang above. The selection and caret
+   layers are hidden meanwhile: they are drawn at the block's unshifted place. */
+.cm-editor.cm-list-dragging .cm-line {
+  transition: transform 140ms ease-out;
+}
+
+.cm-editor .cm-line.cm-list-lifted {
+  opacity: 0;
+}
+
+.cm-editor .cm-line.cm-list-shift-down {
+  transform: translateY(var(--list-shift, 0px));
+}
+
+.cm-editor .cm-line.cm-list-shift-up {
+  transform: translateY(calc(-1 * var(--list-shift, 0px)));
+}
+
+.cm-editor.cm-list-dragging .cm-selectionLayer,
+.cm-editor.cm-list-dragging .cm-cursorLayer {
+  visibility: hidden;
+}
+
+/* The ghost box spans the content width so its copied lines wrap as the originals do. Its visible
+   card is the ::before, drawn to the slot's exact shape: the same left edge for the drop depth, the
+   same 8px right inset, the block's measured height (set by listDragVisuals.js), the same radius
+   and timing — so the lifted block always matches the space opened for it. The copied lines slide
+   sideways by the depth change; isolation keeps the card behind them. */
+.cm-list-drag-ghost {
+  position: fixed;
+  z-index: 10;
+  isolation: isolate;
+  pointer-events: none;
+  opacity: 0.92;
+}
+
+.cm-list-drag-ghost::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  bottom: 0;
+  left: calc(16px + var(--list-depth, 0) * 23px);
+  right: 8px;
+  border-radius: 6px;
+  background-color: var(--selection);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  transition: left 120ms ease-out;
+}
+
+/* A copied line keeps its original wrap, so when it slides right its tail is clipped at the card's
+   right edge (8px inset, measured in the line's own, untranslated box). */
+.cm-editor .cm-list-drag-ghost > .cm-line {
+  transform: translateX(calc(var(--drag-depth-shift, 0) * 23px));
+  clip-path: inset(-4px calc(8px + var(--drag-depth-shift, 0) * 23px) -4px 0);
+  transition: transform 120ms ease-out, clip-path 120ms ease-out;
+}
+
+.cm-list-drop-slot {
+  position: absolute;
+  z-index: 5;
+  left: calc(16px + var(--list-depth, 0) * 23px);
+  right: 8px;
+  border-radius: 6px;
+  background-color: var(--selection);
+  opacity: 0.35;
+  pointer-events: none;
+  transition: top 140ms ease-out, left 120ms ease-out;
+}
+
+.cm-list-dragging,
+.cm-list-dragging * {
+  cursor: grabbing !important;
 }
 
 /* Glue around a hidden markdown marker (build/src/markerGlue.js): no line break between the marker

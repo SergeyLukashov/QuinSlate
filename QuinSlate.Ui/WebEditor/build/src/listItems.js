@@ -5,9 +5,10 @@
 // move all three kinds with one pair of Tab/Shift+Tab commands.
 //
 // Depth is carried in the text as leading spaces — INDENT_UNIT per level — because the document
-// text IS the persisted format. The indent is part of the item's prefix, which renders as one
-// atomic widget: the caret never lands inside it and Backspace removes indent and marker together,
-// dropping the line back to plain text at column 0.
+// text IS the persisted format. The indent is part of the item's prefix and is hidden and atomic:
+// the caret never lands inside it, and Backspace at the start of the content removes indent and
+// marker together, dropping the line back to plain text at column 0. (A numbered item's digits and
+// dot are the one part of a prefix that stays editable text.)
 
 const INDENT_UNIT = "  ";
 const INDENT_PATTERN = /^ */;

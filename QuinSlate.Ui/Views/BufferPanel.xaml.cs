@@ -177,6 +177,15 @@ public sealed partial class BufferPanel : UserControl
     }
 
     /// <summary>
+    /// Selects the tab at <paramref name="tabPosition"/> (zero-based, left to right — the position
+    /// its <c>Ctrl+N</c> shortcut selects). Out-of-range positions are ignored.
+    /// </summary>
+    public void SelectTab(int tabPosition)
+    {
+        keyboardController.SelectBuffer(tabPosition);
+    }
+
+    /// <summary>
     /// Wires the panel to the given services and populates the five tabs.
     /// </summary>
     public void Initialise(

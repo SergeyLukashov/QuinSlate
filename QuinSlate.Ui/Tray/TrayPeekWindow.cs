@@ -7,7 +7,6 @@ using System;
 using System.Runtime.InteropServices;
 using Windows.Graphics;
 using WinRT.Interop;
-using Buffer = QuinSlate.Ui.Models.Buffer;
 
 namespace QuinSlate.Ui.Tray;
 
@@ -19,25 +18,6 @@ namespace QuinSlate.Ui.Tray;
 /// </summary>
 public sealed class TrayPeekWindow : IDisposable
 {
-    private const int BufferCount = Buffer.MaxIndex - Buffer.MinIndex + 1;
-
-    private const int LogicalWindowWidth = 340;
-    private const int LogicalHeaderHeight = 26;
-    private const int LogicalSeparatorHeight = 12;
-    private const int LogicalLineHeight = 26;
-    private const int LogicalPaddingY = 6;
-    private const int LogicalFooterSeparatorHeight = 12;
-    private const int LogicalFooterHeight = 26;
-
-    // The nominal content height in DIPs. Since TrayPeekPanel's middle buffer-list region is
-    // star-sized, this no longer has to match the client height pixel-for-pixel: any few-pixel
-    // difference (DPI rounding, DWM frame inset) is absorbed by that star region rather than
-    // clipping the footer. It still drives the window's on-screen size, so keep it a faithful
-    // sum of the panel's fixed vertical bands.
-    private const int LogicalWindowHeight = (BufferCount * LogicalLineHeight) + (LogicalPaddingY * 2) + LogicalHeaderHeight + LogicalSeparatorHeight + LogicalFooterSeparatorHeight + LogicalFooterHeight;
-    private const int GapAboveTray = 8;
-    private const int HoverCheckIntervalMs = 150;
-    private const int HoverHitExpansionLogical = 12;
     private const int ShowDelayMs = 600;
 
     private Window peekWindow;
@@ -47,22 +27,17 @@ public sealed class TrayPeekWindow : IDisposable
     private NativeMethods.WndProcDelegate subclassDelegate;
     private IntPtr originalWndProc;
 
-    private DispatcherTimer hoverTimer;
+    private readonly TrayPeekPlacement placement = new TrayPeekPlacement();
+    private TrayPeekFadeIn fadeIn;
+    private TrayPeekHoverTracker hoverTracker;
+    private TrayPeekSlatePicker slatePicker;
+
     private DispatcherTimer showDelayTimer;
-    private DispatcherTimer animationTimer;
-    private int animationStep;
-    private int targetX;
-    private int targetY;
     private int windowWidth;
     private int windowHeight;
-    private const int AnimationSteps = 6;
-    private const int AnimationIntervalMs = 15;
-    private const byte OpacityTransparent = 0;
-    private const byte OpacityOpaque = 255;
     private bool isVisible;
     private TrayPeekWarmUp warmUp;
     private bool disposed;
-    private bool iconRectUnavailable;
     private float dpiScale = 1.0f;
     private IntPtr storedTrayHwnd;
     private uint storedTrayIconId;
@@ -122,6 +97,26 @@ public sealed class TrayPeekWindow : IDisposable
     public event EventHandler WarmUpCompleted;
 
     /// <summary>
+    /// Raised on the UI thread when the user clicks a slate row in the visible peek, with the
+    /// zero-based tab position of that row (the same position its <c>Ctrl+N</c> shortcut selects).
+    /// </summary>
+    public event EventHandler<int> SlateClicked;
+
+    /// <summary>
+    /// Tells the peek the pointer has left the tray icon. A pending (not yet shown) peek is
+    /// cancelled; a visible one stays up while the pointer is over the peek itself, so a slate can
+    /// be clicked, and hides once the pointer is off both.
+    /// </summary>
+    public void EndTrayHover()
+    {
+        StopShowDelayTimer();
+        if (isVisible && hoverTracker != null)
+        {
+            hoverTracker.CheckNow();
+        }
+    }
+
+    /// <summary>
     /// Creates the peek window and runs its XAML island through a first composition pass at
     /// startup, off the hover path, via <see cref="TrayPeekWarmUp"/>. The window is shown
     /// non-activated and fully transparent (it is permanently layered with alpha 0 at rest, so
@@ -159,7 +154,7 @@ public sealed class TrayPeekWindow : IDisposable
         // size) and leaves that oversized brush to be stretched down into the 340x186 peek, which
         // re-quantises the dither and brings the banding back.
         dpiScale = NativeMethods.GetDpiForWindow(peekHwnd) / 96.0f;
-        (windowWidth, windowHeight) = CalculatePhysicalWindowSize();
+        (windowWidth, windowHeight) = TrayPeekPlacement.CalculatePhysicalWindowSize(dpiScale);
         appWindow.Resize(new SizeInt32(windowWidth, windowHeight));
 
         warmUp = new TrayPeekWarmUp(panel, peekHwnd);
@@ -212,8 +207,9 @@ public sealed class TrayPeekWindow : IDisposable
             return;
         }
 
-        StopAnimationTimer();
-        StopHoverTimer();
+        fadeIn.Stop();
+        hoverTracker.Stop();
+        slatePicker.Stop();
         NativeMethods.ShowWindow(peekHwnd, NativeMethods.SW_HIDE);
         isVisible = false;
         Log.ForContext<TrayPeekWindow>().Debug("Peek hidden.");
@@ -231,8 +227,23 @@ public sealed class TrayPeekWindow : IDisposable
 
         CancelWarmUp();
         StopShowDelayTimer();
-        StopAnimationTimer();
-        StopHoverTimer();
+        if (fadeIn != null)
+        {
+            fadeIn.Stop();
+        }
+
+        if (hoverTracker != null)
+        {
+            hoverTracker.Stop();
+            hoverTracker.PointerLeft -= OnPointerLeftPeek;
+        }
+
+        if (slatePicker != null)
+        {
+            slatePicker.SlateClicked -= OnSlateClicked;
+            slatePicker.Dispose();
+            slatePicker = null;
+        }
 
         storedBufferService = null;
         storedSettingsService = null;
@@ -277,15 +288,29 @@ public sealed class TrayPeekWindow : IDisposable
             return;
         }
 
-        ApplyNonActivatingStyles();
-        ConfigurePresenter();
+        fadeIn = new TrayPeekFadeIn(peekHwnd);
+        hoverTracker = new TrayPeekHoverTracker(placement, peekHwnd);
+        hoverTracker.PointerLeft += OnPointerLeftPeek;
+        slatePicker = new TrayPeekSlatePicker(panel, peekHwnd);
+        slatePicker.SlateClicked += OnSlateClicked;
+
+        TrayPeekWindowChrome.ApplyNonActivatingStyles(peekHwnd, fadeIn);
+        appWindow = TrayPeekWindowChrome.ConfigurePresenter(peekHwnd);
         NativeMethods.SetRoundedCornerPreference(peekHwnd);
         NativeMethods.SetImmersiveDarkMode(peekHwnd, panel.ActualTheme == ElementTheme.Dark);
         panel.ActualThemeChanged += OnPanelActualThemeChanged;
         SubclassWndProc();
+    }
 
-        var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(peekHwnd);
-        appWindow = AppWindow.GetFromWindowId(windowId);
+    private void OnPointerLeftPeek(object sender, EventArgs e)
+    {
+        Hide();
+    }
+
+    private void OnSlateClicked(object sender, int tabPosition)
+    {
+        Hide();
+        SlateClicked?.Invoke(this, tabPosition);
     }
 
     private void OnPanelActualThemeChanged(FrameworkElement sender, object args)
@@ -294,71 +319,6 @@ public sealed class TrayPeekWindow : IDisposable
         {
             NativeMethods.SetImmersiveDarkMode(peekHwnd, panel.ActualTheme == ElementTheme.Dark);
         }
-    }
-
-    private void ApplyNonActivatingStyles()
-    {
-        IntPtr exStyle = NativeMethods.GetWindowLongPtr(peekHwnd, NativeMethods.GWL_EXSTYLE);
-        long bits = exStyle.ToInt64();
-
-        // WS_EX_LAYERED is set once here and never removed. It used to be added before each
-        // show and stripped when the entrance fade finished, but flipping the style bit while
-        // the XAML island is mid-composition intermittently fail-fasts the process inside
-        // Microsoft.UI.Xaml.dll (stowed exception 0xc000027b / E_UNEXPECTED) on slower GPUs —
-        // see Docs/Investigations/04-TRAY-PEEK-HOVER-FAILFAST-CRASH.md. A permanently layered
-        // window renders identically; only the style *transition* raced the renderer.
-        bits |= NativeMethods.WS_EX_NOACTIVATE | NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_LAYERED;
-        bits &= ~(long)NativeMethods.WS_EX_APPWINDOW;
-        NativeMethods.SetWindowLongPtr(peekHwnd, NativeMethods.GWL_EXSTYLE, new IntPtr(bits));
-
-        // A layered window is not displayed until SetLayeredWindowAttributes is called, so the
-        // alpha must be initialised here; transparent is the correct resting state (every show
-        // fades in from 0).
-        SetWindowOpacity(OpacityTransparent);
-
-        NativeMethods.SetWindowPos(
-            peekHwnd,
-            NativeMethods.HWND_TOPMOST,
-            0, 0, 0, 0,
-            NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE);
-
-        // The peek is a tooltip: it must never take input. WS_EX_NOACTIVATE and MA_NOACTIVATE
-        // stop *activation*, but the XAML island still grabs Win32 keyboard focus when the
-        // window's content first loads — at startup (the warm-up) that blur reached the editor
-        // and blanked its caret for a few frames mid-reveal (captured at 60 fps), and a later
-        // first hover could steal a keystroke mid-typing the same way. A disabled window cannot
-        // receive focus at all, so the grab fails and focus never leaves the editor; rendering
-        // and composition are unaffected (the About modal relies on the same fact), and hover
-        // tracking is cursor-polling, not input.
-        NativeMethods.EnableWindow(peekHwnd, false);
-    }
-
-    private void ConfigurePresenter()
-    {
-        if (appWindow == null)
-        {
-            var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(peekHwnd);
-            appWindow = AppWindow.GetFromWindowId(windowId);
-        }
-
-        if (appWindow == null)
-        {
-            return;
-        }
-
-        var presenter = OverlappedPresenter.CreateForDialog();
-        presenter.IsResizable = false;
-        presenter.IsMaximizable = false;
-        presenter.IsMinimizable = false;
-        presenter.IsAlwaysOnTop = true;
-
-        // Keep the real window frame (border yes, title bar no) exactly as MainWindow does. The
-        // frame's 1px edge is what DWM draws — and it is themed dark in dark mode. A frameless
-        // window (hasBorder: false) plus a forced rounded-corner mask leaves the bare window
-        // backdrop exposed along the straight edges between the masked corners, which reads as
-        // intermittent near-white strips on a dark surface; the frame covers that boundary.
-        presenter.SetBorderAndTitleBar(true, false);
-        appWindow.SetPresenter(presenter);
     }
 
     private void SubclassWndProc()
@@ -430,7 +390,7 @@ public sealed class TrayPeekWindow : IDisposable
             return;
         }
 
-        if (TryQueryIconRect(storedTrayHwnd, storedTrayIconId, out NativeMethods.RECT iconRect) == false)
+        if (placement.TryQueryIconRect(storedTrayHwnd, storedTrayIconId, out NativeMethods.RECT iconRect) == false)
         {
             // Without a reliable icon rect the window cannot be placed next to the icon; skip
             // this show rather than flash it at a garbage position. The next hover retries.
@@ -445,12 +405,12 @@ public sealed class TrayPeekWindow : IDisposable
 
         panel.SetRows(rows);
 
-        (windowWidth, windowHeight) = CalculatePhysicalWindowSize();
-        (targetX, targetY) = CalculatePosition(iconRect, windowWidth, windowHeight);
+        (windowWidth, windowHeight) = TrayPeekPlacement.CalculatePhysicalWindowSize(dpiScale);
+        (int targetX, int targetY) = TrayPeekPlacement.CalculatePosition(iconRect, windowWidth, windowHeight, dpiScale);
 
         appWindow.MoveAndResize(new RectInt32(targetX, targetY, windowWidth, windowHeight));
 
-        SetWindowOpacity(OpacityTransparent);
+        fadeIn.SetTransparent();
 
         bool slideUp = targetY < iconRect.Top;
         panel.PlayShowAnimation(slideUp);
@@ -460,8 +420,15 @@ public sealed class TrayPeekWindow : IDisposable
         isVisible = true;
         Log.ForContext<TrayPeekWindow>().Debug("Peek shown.");
 
-        StartAnimationTimer();
-        StartHoverTimer();
+        fadeIn.Start();
+        hoverTracker.Start(storedTrayHwnd, storedTrayIconId, dpiScale);
+        slatePicker.Start(new NativeMethods.RECT
+        {
+            Left = targetX,
+            Top = targetY,
+            Right = targetX + windowWidth,
+            Bottom = targetY + windowHeight,
+        });
     }
 
     /// <summary>
@@ -485,190 +452,5 @@ public sealed class TrayPeekWindow : IDisposable
             NativeMethods.HWND_TOPMOST,
             0, 0, 0, 0,
             NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
-    }
-
-    private void StartAnimationTimer()
-    {
-        StopAnimationTimer();
-
-        animationStep = 0;
-        animationTimer = new DispatcherTimer();
-        animationTimer.Interval = TimeSpan.FromMilliseconds(AnimationIntervalMs);
-        animationTimer.Tick += OnAnimationTimerTick;
-        animationTimer.Start();
-    }
-
-    private void StopAnimationTimer()
-    {
-        if (animationTimer == null)
-        {
-            return;
-        }
-
-        animationTimer.Stop();
-        animationTimer.Tick -= OnAnimationTimerTick;
-        animationTimer = null;
-    }
-
-    private void OnAnimationTimerTick(object sender, object e)
-    {
-        animationStep++;
-        if (animationStep > AnimationSteps)
-        {
-            StopAnimationTimer();
-            SetWindowOpacity(OpacityOpaque);
-            return;
-        }
-
-        float t = (float)animationStep / AnimationSteps;
-        float ease = 1.0f - (1.0f - t) * (1.0f - t);
-        byte opacity = (byte)(OpacityOpaque * ease);
-        SetWindowOpacity(opacity);
-    }
-
-    private void SetWindowOpacity(byte opacity)
-    {
-        NativeMethods.SetLayeredWindowAttributes(peekHwnd, 0, opacity, NativeMethods.LWA_ALPHA);
-    }
-
-    private void StartHoverTimer()
-    {
-        if (hoverTimer != null)
-        {
-            return;
-        }
-
-        hoverTimer = new DispatcherTimer();
-        hoverTimer.Interval = TimeSpan.FromMilliseconds(HoverCheckIntervalMs);
-        hoverTimer.Tick += OnHoverTimerTick;
-        hoverTimer.Start();
-    }
-
-    private void StopHoverTimer()
-    {
-        if (hoverTimer == null)
-        {
-            return;
-        }
-
-        hoverTimer.Stop();
-        hoverTimer.Tick -= OnHoverTimerTick;
-        hoverTimer = null;
-    }
-
-    private void OnHoverTimerTick(object sender, object e)
-    {
-        CheckAndHideIfCursorLeft();
-    }
-
-    private void CheckAndHideIfCursorLeft()
-    {
-        NativeMethods.POINT cursor;
-        if (NativeMethods.GetCursorPos(out cursor) == false)
-        {
-            return;
-        }
-
-        int scaledExpansion = (int)(HoverHitExpansionLogical * dpiScale);
-        bool overIcon = false;
-        if (TryQueryIconRect(storedTrayHwnd, storedTrayIconId, out NativeMethods.RECT iconRect))
-        {
-            overIcon = cursor.X >= iconRect.Left - scaledExpansion
-                    && cursor.X <= iconRect.Right + scaledExpansion
-                    && cursor.Y >= iconRect.Top - scaledExpansion
-                    && cursor.Y <= iconRect.Bottom + scaledExpansion;
-        }
-
-        if (overIcon)
-        {
-            return;
-        }
-
-        if (peekHwnd != IntPtr.Zero)
-        {
-            NativeMethods.RECT peekRect;
-            if (NativeMethods.GetWindowRect(peekHwnd, out peekRect))
-            {
-                bool overPeek = cursor.X >= peekRect.Left && cursor.X <= peekRect.Right
-                             && cursor.Y >= peekRect.Top && cursor.Y <= peekRect.Bottom;
-                if (overPeek)
-                {
-                    return;
-                }
-            }
-        }
-
-        Hide();
-    }
-
-    private bool TryQueryIconRect(IntPtr trayHwnd, uint trayIconId, out NativeMethods.RECT iconRect)
-    {
-        var identifier = new NativeMethods.NOTIFYICONIDENTIFIER();
-        identifier.cbSize = (uint)Marshal.SizeOf(typeof(NativeMethods.NOTIFYICONIDENTIFIER));
-        identifier.hWnd = trayHwnd;
-        identifier.uID = trayIconId;
-        identifier.guidItem = TrayIcon.TrayIconGuid;
-
-        int hr = NativeMethods.Shell_NotifyIconGetRect(ref identifier, out iconRect);
-        if (hr != NativeMethods.S_OK)
-        {
-            // The query failed, so iconRect is unreliable (the API may leave it unwritten).
-            // Callers fail safe: skip the show, or treat the pointer as off-icon so the peek
-            // hides rather than sticking on a stale rect.
-            if (iconRectUnavailable == false)
-            {
-                iconRectUnavailable = true;
-                Log.ForContext<TrayPeekWindow>().Warning("Shell_NotifyIconGetRect failed (HRESULT 0x{HResult:X8}); peek positioning and hover checks degraded until it recovers.", hr);
-            }
-            return false;
-        }
-
-        if (iconRectUnavailable)
-        {
-            iconRectUnavailable = false;
-            Log.ForContext<TrayPeekWindow>().Information("Shell_NotifyIconGetRect recovered.");
-        }
-
-        return true;
-    }
-
-    private (int Width, int Height) CalculatePhysicalWindowSize()
-    {
-        int width = (int)(LogicalWindowWidth * dpiScale);
-
-        // Round the outer height UP. Truncating (as the width still does) can leave the client
-        // area a pixel or two shorter than the content, which previously clipped the footer at
-        // low DPI. With the panel's star-sized middle region absorbing any surplus, rounding up
-        // only ever adds a sub-pixel of slack to that region and never clips header or footer.
-        int height = (int)Math.Ceiling(LogicalWindowHeight * dpiScale);
-        return (width, height);
-    }
-
-    private (int X, int Y) CalculatePosition(NativeMethods.RECT iconRect, int windowWidth, int windowHeight)
-    {
-        int scaledGap = (int)(GapAboveTray * dpiScale);
-        int iconCentreX = (iconRect.Left + iconRect.Right) / 2;
-        int x = iconCentreX - (windowWidth / 2);
-        int y = iconRect.Top - scaledGap - windowHeight;
-
-        var workArea = new NativeMethods.RECT();
-        NativeMethods.SystemParametersInfo(NativeMethods.SPI_GETWORKAREA, 0, ref workArea, 0);
-
-        if (y < workArea.Top)
-        {
-            y = iconRect.Bottom + scaledGap;
-        }
-
-        if (x + windowWidth > workArea.Right)
-        {
-            x = workArea.Right - windowWidth;
-        }
-
-        if (x < workArea.Left)
-        {
-            x = workArea.Left;
-        }
-
-        return (x, y);
     }
 }

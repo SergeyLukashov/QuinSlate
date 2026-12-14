@@ -98,7 +98,7 @@
             <!-- Buffer-list region (star-sized: absorbs all DPI/frame slack). The five rows are
                  equal star heights so they stay evenly spaced while tolerating a few pixels of
                  variance in the region's total height. -->
-            <Grid Grid.Row="2">
+            <Grid x:Name="RowsGrid" Grid.Row="2">
 
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
@@ -118,6 +118,49 @@
                     <ColumnDefinition Width="12" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
+
+                <!-- Row highlights: drawn behind the row text and shown under the pointer (the window
+                     itself takes no input; TrayPeekSlatePicker drives these from a mouse hook). -->
+                <Border
+                    x:Name="Highlight0"
+                    Grid.Row="0"
+                    Grid.ColumnSpan="8"
+                    Margin="6,1,6,1"
+                    CornerRadius="4"
+                    Opacity="0"
+                    Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                <Border
+                    x:Name="Highlight1"
+                    Grid.Row="1"
+                    Grid.ColumnSpan="8"
+                    Margin="6,1,6,1"
+                    CornerRadius="4"
+                    Opacity="0"
+                    Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                <Border
+                    x:Name="Highlight2"
+                    Grid.Row="2"
+                    Grid.ColumnSpan="8"
+                    Margin="6,1,6,1"
+                    CornerRadius="4"
+                    Opacity="0"
+                    Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                <Border
+                    x:Name="Highlight3"
+                    Grid.Row="3"
+                    Grid.ColumnSpan="8"
+                    Margin="6,1,6,1"
+                    CornerRadius="4"
+                    Opacity="0"
+                    Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                <Border
+                    x:Name="Highlight4"
+                    Grid.Row="4"
+                    Grid.ColumnSpan="8"
+                    Margin="6,1,6,1"
+                    CornerRadius="4"
+                    Opacity="0"
+                    Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
 
                 <!-- Row 0 -->
                 <TextBlock
@@ -344,7 +387,7 @@
                 Height="26"
                 Padding="12, 0, 8, 0">
                 <TextBlock
-                    Text="Press to open"
+                    Text="Click a slate, or press"
                     HorizontalAlignment="Left"
                     VerticalAlignment="Center"
                     FontSize="11"

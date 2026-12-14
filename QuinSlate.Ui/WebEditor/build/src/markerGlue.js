@@ -7,15 +7,26 @@
 // opportunities, and nothing else: a space next to the marker is left outside the mark, so the
 // ordinary break after it still applies.
 //
+// A list item's marker has the same problem at the start of its line: the checkbox, bullet or
+// number-gap widget is an inline-block between two buffers, so a first word too long for the line
+// (a URL, usually) wrapped to the next line and left the marker alone on its own. The item glue
+// holds the whole prefix — indent, marker, and so the number column in one piece — together with
+// the first character of the content, so a long first word starts beside its marker and breaks
+// at the screen edge instead.
+//
 // The marks go through EditorView.outerDecorations. Whether a break is allowed is decided by the
 // nearest common ancestor of the two sides, so the glue has to wrap the italic, link and search
 // marks around it rather than be split by them. Regular decorations nest by size, and the italic
 // mark would win whenever it is the longer one.
 
 import { Decoration } from "@codemirror/view";
+import { parseItem } from "./listItems.js";
 
 const GLUE_CLASS = "cm-md-glue";
-const glueMark = Decoration.mark({ class: GLUE_CLASS });
+// Inclusive at the start so a glue that begins where a replace begins (an item marker at the line
+// start, a hidden marker with nothing before it) wraps that widget too: a non-inclusive mark opens
+// only after a replace starting at the same position, leaving the break beside the widget in place.
+const glueMark = Decoration.mark({ class: GLUE_CLASS, inclusiveStart: true });
 const WHITESPACE_PATTERN = /\s/;
 const SURROGATE_PAIR_LENGTH = 2;
 const HIGH_SURROGATE_FIRST = 0xd800;
@@ -57,11 +68,34 @@ function glueEnd(line, pos) {
   return pos + step;
 }
 
-// The glue ranges for the hidden markers in one decoration set (`isHidden` picks them out),
-// merged where they overlap or touch: two glue marks side by side would put the boundary between
-// them back at the line level, which is the break this module exists to remove.
-export function glueRanges(doc, decorations, isHidden) {
-  const candidates = [];
+// One range per list item in the visible ranges: the line start to the end of the content's first
+// character. An item with no content yet (or a space first) needs none: nothing can wrap away
+// from its marker.
+export function itemGlueRanges(doc, visibleRanges) {
+  const ranges = [];
+  for (const range of visibleRanges) {
+    let pos = range.from;
+    while (pos <= range.to) {
+      const line = doc.lineAt(pos);
+      const item = parseItem(line.text);
+      if (item != null) {
+        const end = glueEnd(line, line.from + item.prefixLength);
+        if (end >= 0) {
+          ranges.push({ from: line.from, to: end });
+        }
+      }
+      pos = line.to + 1;
+    }
+  }
+  return ranges;
+}
+
+// The glue ranges for the hidden markers in one decoration set (`isHidden` picks them out), plus
+// any `extra` ranges (itemGlueRanges), merged where they overlap or touch: two glue marks side by
+// side would put the boundary between them back at the line level, which is the break this
+// module exists to remove.
+export function glueRanges(doc, decorations, isHidden, extra = []) {
+  const candidates = extra.map((range) => ({ from: range.from, to: range.to }));
   const cursor = decorations.iter();
   while (cursor.value != null) {
     if (cursor.from < cursor.to && isHidden(cursor.value)) {
@@ -88,8 +122,8 @@ export function glueRanges(doc, decorations, isHidden) {
   return merged;
 }
 
-export function buildGlue(doc, decorations, isHidden) {
+export function buildGlue(doc, decorations, isHidden, extra = []) {
   return Decoration.set(
-    glueRanges(doc, decorations, isHidden).map((range) => glueMark.range(range.from, range.to))
+    glueRanges(doc, decorations, isHidden, extra).map((range) => glueMark.range(range.from, range.to))
   );
 }

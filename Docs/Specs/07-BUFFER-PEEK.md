@@ -1,10 +1,11 @@
 # SPEC: Buffer peek
 
-> _Last updated: 2026-07-10_
+> _Last updated: 2026-12-14_
 
 ## What
 Hovering the tray icon shows a preview of the first line of each buffer
-so the user can find content without opening the panel.
+so the user can find content without opening the panel. Clicking a row
+opens the panel straight on that slate.
 
 ## Display format
 
@@ -27,10 +28,34 @@ so the user can find content without opening the panel.
 
 The preview itself is never rendered with `NIF_TIP` (the built-in
 Shell_NotifyIcon tooltip) — it has a 128-character limit and no
-line-break support. It is a borderless, non-interactive window that
-appears on the first `WM_MOUSEMOVE` tray callback of a hover and
-disappears once a cursor-position poll detects the pointer has left
-the icon.
+line-break support. It is a borderless window that never takes focus;
+it appears on the first `WM_MOUSEMOVE` tray callback of a hover and
+disappears once a cursor-position poll detects the pointer is over
+neither the icon (with a 12 DIP slack margin, which bridges the 8 px gap
+to the peek) nor the peek itself. Leaving the icon alone does not hide
+a visible peek, so the pointer can travel onto it; leaving the icon
+before the show delay elapses cancels the pending show.
+
+## Click to open a slate
+
+- Hovering a row highlights it (subtle fill; lighter while pressed).
+- A left press and release on the same row hides the peek, shows the
+  panel (activated, editor focused) and selects that row's tab — the
+  same tab its `Ctrl+N` shortcut selects. Releasing on a different row
+  or outside the rows does nothing.
+- The footer reads "Click a slate, or press" followed by the global
+  hotkey keycaps.
+
+The peek window stays permanently disabled (see below), so it receives
+no mouse input of its own. Pointer tracking comes from a `WH_MOUSE_LL`
+low-level mouse hook (`TrayPeekMouseHook`) installed only while the peek
+is visible. The hook callback does rect arithmetic only and hands every
+reaction to the dispatcher queue (it must return within
+LowLevelHooksTimeout and can fire inside a nested message pump). A left
+press that starts inside the peek, and its release, are swallowed so
+nothing underneath sees them. Swallowing the click does not cost the
+app its foreground right: `SetForegroundWindow` on the panel still
+succeeds afterwards (verified with a scratch harness).
 
 The icon nevertheless keeps a standard `NIF_TIP` tooltip ("QuinSlate",
 `NIF_SHOWTIP`) registered while the pointer is away, and withdraws it
@@ -91,8 +116,8 @@ The window is permanently **disabled** (`EnableWindow(false)`, like a
 real tooltip): `WS_EX_NOACTIVATE`/`MA_NOACTIVATE` stop activation but
 not the island's keyboard-focus grab, and a disabled window rejects
 focus outright, so a hover can never pull typing focus out of the
-editor. Rendering, layering, and the cursor-polling hover tracking are
-unaffected. It is permanently `WS_EX_LAYERED` with alpha
+editor. Rendering, layering, the cursor-polling hover tracking, and the
+hook-driven slate clicks are unaffected. It is permanently `WS_EX_LAYERED` with alpha
 resting at 0; see
 [15-PEEK-SHOW-ANIMATION.md](15-PEEK-SHOW-ANIMATION.md) and
 [04-TRAY-PEEK-HOVER-FAILFAST-CRASH.md](../Investigations/04-TRAY-PEEK-HOVER-FAILFAST-CRASH.md)

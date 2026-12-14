@@ -604,4 +604,57 @@ internal static class NativeMethods
     /// </summary>
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+    /// <summary>Hook type for <see cref="SetWindowsHookEx"/>: system-wide low-level mouse input.</summary>
+    public const int WH_MOUSE_LL = 14;
+
+    /// <summary>The only hook code a low-level hook may act on; any other code must be passed straight on.</summary>
+    public const int HC_ACTION = 0;
+
+    public const int WM_LBUTTONDOWN = 0x0201;
+    public const int WM_LBUTTONUP = 0x0202;
+
+    /// <summary>Returned from a low-level hook procedure to discard the input event.</summary>
+    public static readonly IntPtr HookSwallowEvent = new IntPtr(1);
+
+    /// <summary>
+    /// Event data passed to a <see cref="LowLevelMouseProc"/>. <c>pt</c> is in per-monitor-aware
+    /// (physical) screen coordinates, the same space as <see cref="GetWindowRect"/> in this process.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MSLLHOOKSTRUCT
+    {
+        public POINT pt;
+        public uint mouseData;
+        public uint flags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+
+    /// <summary>Callback signature for a <see cref="WH_MOUSE_LL"/> hook.</summary>
+    public delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+    /// <summary>
+    /// Installs a hook procedure. A low-level hook runs on the installing thread, which must
+    /// pump messages; Windows silently removes it if the callback overruns the system's
+    /// LowLevelHooksTimeout, so the callback must return quickly.
+    /// </summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr SetWindowsHookEx(int idHook, LowLevelMouseProc lpfn, IntPtr hMod, uint dwThreadId);
+
+    /// <summary>Removes a hook installed with <see cref="SetWindowsHookEx"/>.</summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool UnhookWindowsHookEx(IntPtr hhk);
+
+    /// <summary>Passes the hook event on to the next hook procedure in the chain.</summary>
+    [DllImport("user32.dll")]
+    public static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+    /// <summary>Returns the module handle of the calling process when <paramref name="lpModuleName"/> is null.</summary>
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr GetModuleHandle(string lpModuleName);
+
+    /// <summary>Converts a client-area point of <paramref name="hWnd"/> to screen coordinates in place.</summary>
+    [DllImport("user32.dll")]
+    public static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
 }

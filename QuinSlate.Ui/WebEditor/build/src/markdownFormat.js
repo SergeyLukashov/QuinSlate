@@ -9,7 +9,8 @@
 
 import { Decoration, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
 import { parseItem } from "./listItems.js";
-import { buildGlue } from "./markerGlue.js";
+import { buildGlue, itemGlueRanges } from "./markerGlue.js";
+import { markerRevealHoldField, revealedLines } from "./markerRevealHold.js";
 import { parseBlock, BLOCK_KIND_RULE } from "./blockFormat.js";
 import {
   scanInline,
@@ -131,10 +132,8 @@ export function buildDecorations(view) {
   const state = view.state;
   // Whole-line granularity, and the selection's whole span: character proximity would flicker
   // markers in and out as the caret moves along a line. allowMultipleSelections is off, so the
-  // main range is the only one.
-  const selection = state.selection.main;
-  const firstRevealed = state.doc.lineAt(selection.from).number;
-  const lastRevealed = state.doc.lineAt(selection.to).number;
+  // main range is the only one. A list-item press holds the reveal where it was (markerRevealHold.js).
+  const { first: firstRevealed, last: lastRevealed } = revealedLines(state);
 
   for (const range of view.visibleRanges) {
     let pos = range.from;
@@ -156,14 +155,19 @@ export const markdownPlugin = ViewPlugin.fromClass(
     // selectionSet as well as docChanged: the marker reveal follows the selection's line, and it
     // does so whether or not the editor has focus, so an unfocused editor renders identically.
     update(update) {
-      if (update.docChanged || update.viewportChanged || update.selectionSet) {
+      const holdChanged =
+        update.startState.field(markerRevealHoldField, false) !== update.state.field(markerRevealHoldField, false);
+      if (update.docChanged || update.viewportChanged || update.selectionSet || holdChanged) {
         this.build(update.view);
       }
     }
 
     build(view) {
       this.decorations = buildDecorations(view);
-      this.glue = buildGlue(view.state.doc, this.decorations, isHiddenMarker);
+      // List markers are glued here too, in the same set: a separate set would split the glue
+      // where an item's content starts with a hidden marker.
+      const items = itemGlueRanges(view.state.doc, view.visibleRanges);
+      this.glue = buildGlue(view.state.doc, this.decorations, isHiddenMarker, items);
     }
   },
   {
